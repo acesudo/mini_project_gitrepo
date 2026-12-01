@@ -1,0 +1,26 @@
+# Version control
+.git/
+.gitignore
+
+# Python virtual environments and caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Local secrets and SQLite databases
+.env
+*.db
+*.sqlite*
+data/
+
+# IDE and OS artifacts
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Test suite (keep production container minimal)
+tests/

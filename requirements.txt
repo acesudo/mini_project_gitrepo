@@ -14,6 +14,7 @@ facenet-pytorch>=2.6.0
 
 # Database
 SQLAlchemy>=2.0.0
+psycopg2-binary>=2.9.9
 
 # Backend API (Module 7)
 fastapi>=0.115.0

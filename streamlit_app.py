@@ -88,6 +88,8 @@ def get_services():
     """Initialize AttendanceManager, FaceMatcher, and live state once per server process."""
     manager = AttendanceManager()
     matcher = FaceMatcher(cosine_threshold=0.70)
+    # Pre-warm FaceNet weights once at startup so the first camera scan doesn't stall
+    _ = matcher.generator
     gallery = manager.load_all_registered_embeddings()
     if gallery:
         matcher.register_students(gallery)
@@ -111,11 +113,15 @@ def reload_gallery(manager: AttendanceManager, matcher: FaceMatcher) -> int:
     return len(matcher.registered_embeddings)
 
 
-def bytes_to_bgr(raw_bytes: bytes) -> np.ndarray:
+def bytes_to_bgr(raw_bytes: bytes, max_width: int = 420) -> np.ndarray:
     arr = np.frombuffer(raw_bytes, dtype=np.uint8)
     img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
     if img is None:
         raise ValueError("Could not decode image.")
+    h, w = img.shape[:2]
+    if max_width and w > max_width:
+        scale = max_width / float(w)
+        img = cv2.resize(img, (max_width, int(h * scale)), interpolation=cv2.INTER_AREA)
     return img
 
 
@@ -259,93 +265,107 @@ tab_kiosk, tab_today, tab_directory, tab_enroll, tab_monthly = st.tabs(
 
 # ==================== TAB 1: REAL-TIME LIVE VIDEO KIOSK ====================
 with tab_kiosk:
-    col_cam, col_res = st.columns([3, 2], gap="large")
+    @st.fragment
+    def render_live_kiosk():
+        col_cam, col_res = st.columns([3, 2], gap="large")
 
-    latest_annotated_rgb = None
-    with col_cam:
-        st.subheader("Real-Time Camera Stream")
-        live_frame = camera_input_live(
-            debounce=1500,
-            height=400,
-            width=620,
-            show_controls=True,
-            start_label="Start Live Camera",
-            stop_label="Pause Camera",
-            key="live_kiosk_cam",
-        )
-
-        if live_frame is not None:
-            try:
-                bgr_img = bytes_to_bgr(live_frame.getvalue())
-                matches = process_and_mark(
-                    bgr_img, manager, matcher, students_map, live_state, mark_attendance=True
-                )
-                if matches:
-                    annotated = draw_clean_overlay(bgr_img, matches, students_map)
-                    latest_annotated_rgb = cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB)
-            except Exception as exc:
-                st.error(f"Recognition error: {exc}")
-
-        with st.expander("Or upload an image instead"):
-            fallback_file = st.file_uploader(
-                "Upload student or classroom photo",
-                type=["jpg", "jpeg", "png"],
-                key="kiosk_upload",
+        latest_annotated_rgb = None
+        with col_cam:
+            c_hdr, c_opt = st.columns([2, 1])
+            c_hdr.subheader("Real-Time Camera Stream")
+            interval_sec = c_opt.select_slider(
+                "Scan speed",
+                options=[1.5, 2.5, 3.5, 5.0],
+                value=2.5,
+                format_func=lambda v: f"Every {v}s",
             )
-            if fallback_file is not None:
+
+            live_frame = camera_input_live(
+                debounce=int(interval_sec * 1000),
+                height=340,
+                width=480,
+                show_controls=True,
+                start_label="Start Live Camera",
+                stop_label="Pause Camera",
+                key="live_kiosk_cam",
+            )
+
+            show_snapshot = st.checkbox("Show bounding-box snapshot preview", value=False)
+
+            if live_frame is not None:
                 try:
-                    bgr_img = bytes_to_bgr(fallback_file.getvalue())
-                    with st.spinner("Recognizing..."):
-                        matches = process_and_mark(
-                            bgr_img, manager, matcher, students_map, live_state, mark_attendance=True
-                        )
-                    annotated = draw_clean_overlay(bgr_img, matches, students_map)
-                    latest_annotated_rgb = cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB)
+                    bgr_img = bytes_to_bgr(live_frame.getvalue(), max_width=400)
+                    matches = process_and_mark(
+                        bgr_img, manager, matcher, students_map, live_state, mark_attendance=True
+                    )
+                    if matches and show_snapshot:
+                        annotated = draw_clean_overlay(bgr_img, matches, students_map)
+                        latest_annotated_rgb = cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB)
                 except Exception as exc:
-                    st.error(f"Could not process image: {exc}")
+                    st.error(f"Recognition error: {exc}")
 
-    with col_res:
-        hdr1, hdr2 = st.columns([3, 1])
-        hdr1.subheader("Live Recognition")
-        if hdr2.button("Clear", use_container_width=True):
-            with live_state.lock:
-                live_state.recent_detections.clear()
-
-        if latest_annotated_rgb is not None:
-            st.image(latest_annotated_rgb, caption="Latest Detection Overlay", use_container_width=True)
-
-        with live_state.lock:
-            items = list(live_state.recent_detections)
-
-        if not items:
-            st.info(
-                f"Gallery ready with **{len(matcher.registered_embeddings)}** enrolled profiles. "
-                "Allow webcam access above — recognition runs automatically every 1.5 seconds."
-            )
-        else:
-            for d in items:
-                card_cls = "known" if d["is_known"] else "unknown"
-                if d["status"] == "Marked Present":
-                    pill_cls = "pill-green"
-                elif d["status"] == "Already Marked Today":
-                    pill_cls = "pill-amber"
-                else:
-                    pill_cls = "pill-red"
-
-                st.markdown(
-                    f"""
-                    <div class="student-card {card_cls}">
-                      <div class="student-name">{d['name']}</div>
-                      <div class="student-meta">
-                        <strong>Roll No:</strong> {d['student_id']}<br/>
-                        <strong>Section / Dept:</strong> {d['department']} &bull; <strong>Sem:</strong> {d['semester']}<br/>
-                        <strong>Match:</strong> {d['confidence']}% &bull; <strong>Time:</strong> {d['timestamp']}
-                      </div>
-                      <span class="pill {pill_cls}">{d['status']}</span>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
+            with st.expander("Or upload an image instead"):
+                fallback_file = st.file_uploader(
+                    "Upload student or classroom photo",
+                    type=["jpg", "jpeg", "png"],
+                    key="kiosk_upload",
                 )
+                if fallback_file is not None:
+                    try:
+                        bgr_img = bytes_to_bgr(fallback_file.getvalue(), max_width=480)
+                        with st.spinner("Recognizing..."):
+                            matches = process_and_mark(
+                                bgr_img, manager, matcher, students_map, live_state, mark_attendance=True
+                            )
+                        annotated = draw_clean_overlay(bgr_img, matches, students_map)
+                        latest_annotated_rgb = cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB)
+                    except Exception as exc:
+                        st.error(f"Could not process image: {exc}")
+
+        with col_res:
+            hdr1, hdr2 = st.columns([3, 1])
+            hdr1.subheader("Live Recognition")
+            if hdr2.button("Clear", use_container_width=True):
+                with live_state.lock:
+                    live_state.recent_detections.clear()
+
+            if latest_annotated_rgb is not None:
+                st.image(latest_annotated_rgb, caption="Latest Detection", width=300)
+
+            with live_state.lock:
+                items = list(live_state.recent_detections)
+
+            if not items:
+                st.info(
+                    f"Gallery ready with **{len(matcher.registered_embeddings)}** enrolled profiles. "
+                    f"Recognition runs automatically every {interval_sec}s."
+                )
+            else:
+                for d in items:
+                    card_cls = "known" if d["is_known"] else "unknown"
+                    if d["status"] == "Marked Present":
+                        pill_cls = "pill-green"
+                    elif d["status"] == "Already Marked Today":
+                        pill_cls = "pill-amber"
+                    else:
+                        pill_cls = "pill-red"
+
+                    st.markdown(
+                        f"""
+                        <div class="student-card {card_cls}">
+                          <div class="student-name">{d['name']}</div>
+                          <div class="student-meta">
+                            <strong>Roll No:</strong> {d['student_id']}<br/>
+                            <strong>Section / Dept:</strong> {d['department']} &bull; <strong>Sem:</strong> {d['semester']}<br/>
+                            <strong>Match:</strong> {d['confidence']}% &bull; <strong>Time:</strong> {d['timestamp']}
+                          </div>
+                          <span class="pill {pill_cls}">{d['status']}</span>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+
+    render_live_kiosk()
 
 # ==================== TAB 2: TODAY'S ATTENDANCE ====================
 with tab_today:

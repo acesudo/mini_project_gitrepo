@@ -16,11 +16,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Python dependencies
-# Install facenet-pytorch with --no-deps so numpy>=2.0.0 is preserved without legacy source builds
+# - Use opencv-python-headless <5.0.0 (OpenCV 5.x removed cv2.CascadeClassifier)
+# - Install facenet-pytorch with --no-deps so numpy>=2.0.0 is preserved without legacy source builds
 COPY requirements.txt /app/requirements.txt
-RUN grep -vE "^facenet-pytorch" /app/requirements.txt > /tmp/requirements-base.txt \
+RUN grep -vE "^(facenet-pytorch|opencv-python)" /app/requirements.txt > /tmp/requirements-base.txt \
     && pip install --upgrade pip \
     && pip install -r /tmp/requirements-base.txt \
+    && pip install "opencv-python-headless>=4.10.0,<5.0.0" \
     && pip install --no-deps "facenet-pytorch>=2.6.0" \
     && rm -f /tmp/requirements-base.txt
 

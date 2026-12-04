@@ -27,6 +27,7 @@ def test_dockerfile_directives():
     assert "HEALTHCHECK" in text
     assert "/health" in text
     assert "--no-deps" in text  # preserves numpy>=2.0.0 compatibility
+    assert "<5.0.0" in text  # pins OpenCV 4.x for CascadeClassifier compatibility
     assert 'ENTRYPOINT ["/app/module12/entrypoint.sh"]' in text
 
 

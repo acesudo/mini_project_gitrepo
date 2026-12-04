@@ -4,7 +4,7 @@ services:
     name: face-attendance
     runtime: docker
     dockerfilePath: ./Dockerfile
-    plan: starter  # PyTorch + FaceNet requires >= 1 GB RAM (512 MB free tier may OOM)
+    plan: free  # $0/mo free tier (note: 512 MB RAM limit may be tight for PyTorch + FaceNet; Hugging Face Spaces offers 16 GB RAM free)
     healthCheckPath: /health
     envVars:
       - key: DATABASE_URL

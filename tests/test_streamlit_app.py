@@ -35,7 +35,7 @@ def test_streamlit_app_and_packages_valid():
     ast.parse(source)
     assert "AttendanceManager" in source
     assert "FaceMatcher" in source
-    assert "webrtc_streamer" in source
+    assert "camera_input_live" in source
     assert "Roll No" in source
     assert "Section / Dept" in source
 
@@ -44,12 +44,12 @@ def test_streamlit_app_and_packages_valid():
     assert "libgl1" in pkgs_text
     assert "libglib2.0-0" in pkgs_text
 
-    # Requirements includes streamlit & streamlit-webrtc without facenet-pytorch pin conflict
+    # Requirements includes streamlit & streamlit-camera-input-live without facenet-pytorch pin conflict
     req_lines = [
         line.strip()
         for line in req_path.read_text(encoding="utf-8").splitlines()
         if line.strip() and not line.strip().startswith("#")
     ]
     assert any(line.startswith("streamlit>=") for line in req_lines)
-    assert any(line.startswith("streamlit-webrtc") for line in req_lines)
+    assert any(line.startswith("streamlit-camera-input-live") for line in req_lines)
     assert not any(line.startswith("facenet-pytorch") for line in req_lines)

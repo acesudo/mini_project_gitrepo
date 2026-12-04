@@ -23,7 +23,7 @@ python-multipart>=0.0.9
 
 # Streamlit Cloud UI
 streamlit>=1.51.0
-streamlit-webrtc>=0.60.0
+streamlit-camera-input-live>=0.2.0
 
 # Security & Authentication (Module 9)
 pyjwt>=2.8.0

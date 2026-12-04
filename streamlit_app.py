@@ -2,24 +2,23 @@
 Face Attendance — Real-Time Streamlit Cloud & Local App
 
 Features:
-- Continuous real-time webcam video stream via streamlit-webrtc (no manual photo clicks)
-- Live bounding boxes showing Student Name, Roll No, Section/Department, and Confidence
+- Continuous real-time browser webcam streaming via streamlit-camera-input-live
+  (zero STUN/TURN firewall issues, no manual photo button clicks)
+- Live annotated bounding boxes showing Student Name, Roll No, Section/Department, and Confidence
 - Automatic duplicate-safe daily attendance marking in SQLite/PostgreSQL
-- Clean modern layout across Kiosk, Today's Attendance, Student Directory, Enrollment, and Analytics
+- Clean modern layout across Live Kiosk, Today's Attendance, Student Directory, Enrollment, and Analytics
 """
 
 import csv
 import io
 import threading
-import time
 from datetime import date, datetime
 from typing import Any, Dict, List
 
-import av
 import cv2
 import numpy as np
 import streamlit as st
-from streamlit_webrtc import RTCConfiguration, VideoProcessorBase, WebRtcMode, webrtc_streamer
+from camera_input_live import camera_input_live
 
 from module2.harr_classifier import detect_faces
 from module3.face_preprocessing import preprocess_face
@@ -39,7 +38,7 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-      .block-container { padding-top: 1.5rem; padding-bottom: 2rem; }
+      .block-container { padding-top: 1.4rem; padding-bottom: 2rem; }
       div[data-testid="stMetric"] {
         background: rgba(255, 255, 255, 0.04);
         border: 1px solid rgba(148, 163, 184, 0.22);
@@ -48,7 +47,7 @@ st.markdown(
       }
       .student-card {
         border-radius: 12px;
-        padding: 0.9rem 1rem;
+        padding: 0.85rem 1rem;
         margin-bottom: 0.65rem;
         border: 1px solid rgba(148, 163, 184, 0.25);
         background: rgba(15, 23, 42, 0.35);
@@ -56,7 +55,7 @@ st.markdown(
       .student-card.known { border-left: 4px solid #10b981; }
       .student-card.unknown { border-left: 4px solid #ef4444; }
       .student-name { font-size: 1.05rem; font-weight: 700; margin-bottom: 0.2rem; }
-      .student-meta { font-size: 0.85rem; opacity: 0.85; line-height: 1.45; }
+      .student-meta { font-size: 0.85rem; opacity: 0.88; line-height: 1.45; }
       .pill {
         display: inline-block;
         padding: 0.15rem 0.55rem;
@@ -73,13 +72,9 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-RTC_CONFIG = RTCConfiguration(
-    {"iceServers": [{"urls": ["stun:stun.l.google.com:19302"]}]}
-)
-
 
 class SharedLiveState:
-    """Thread-safe container shared between WebRTC video thread and Streamlit UI."""
+    """Container preserving recent detections and today's marked-attendance cache."""
 
     def __init__(self) -> None:
         self.lock = threading.Lock()
@@ -90,7 +85,7 @@ class SharedLiveState:
 
 @st.cache_resource
 def get_services():
-    """Initialize AttendanceManager, FaceMatcher, and thread-safe live state once."""
+    """Initialize AttendanceManager, FaceMatcher, and live state once per server process."""
     manager = AttendanceManager()
     matcher = FaceMatcher(cosine_threshold=0.70)
     gallery = manager.load_all_registered_embeddings()
@@ -101,7 +96,7 @@ def get_services():
 
 
 def get_students_map(manager: AttendanceManager) -> Dict[str, Dict[str, Any]]:
-    """Return {student_id: student_dict} for rich Name/RollNo/Section rendering."""
+    """Return {student_id: student_dict} for Name/RollNo/Section rendering."""
     return {s["student_id"]: s for s in crud.list_students(manager, limit=500)}
 
 
@@ -137,7 +132,7 @@ def draw_clean_overlay(
     matches: List[MatchResult],
     students_map: Dict[str, Dict[str, Any]],
 ) -> np.ndarray:
-    """Draw clean bounding boxes with Name, Roll No, and Dept/Sem directly on video."""
+    """Draw clean bounding boxes with Name, Roll No, and Dept/Sem directly on frame."""
     output = frame.copy()
     for m in matches:
         if m.bbox is None:
@@ -227,40 +222,9 @@ def process_and_mark(
                 )
 
         if entries:
-            live_state.recent_detections = (entries + live_state.recent_detections)[:8]
+            live_state.recent_detections = (entries + live_state.recent_detections)[:6]
 
     return matches
-
-
-class FaceVideoProcessor(VideoProcessorBase):
-    """Smooth real-time WebRTC video processor running throttled FaceNet recognition."""
-
-    def __init__(self) -> None:
-        self.manager, self.matcher, self.live_state = get_services()
-        self.students_map = get_students_map(self.manager)
-        self.last_infer_ts = 0.0
-        self.last_matches: List[MatchResult] = []
-        self.mark_enabled = True
-
-    def recv(self, frame: av.VideoFrame) -> av.VideoFrame:
-        bgr = frame.to_ndarray(format="bgr24")
-        now = time.monotonic()
-
-        # Run AI recognition every 1.2s so video feed remains responsive & low-CPU
-        if now - self.last_infer_ts >= 1.2:
-            self.last_infer_ts = now
-            self.students_map = get_students_map(self.manager)
-            self.last_matches = process_and_mark(
-                bgr,
-                self.manager,
-                self.matcher,
-                self.students_map,
-                self.live_state,
-                mark_attendance=self.mark_enabled,
-            )
-
-        annotated = draw_clean_overlay(bgr, self.last_matches, self.students_map)
-        return av.VideoFrame.from_ndarray(annotated, format="bgr24")
 
 
 manager, matcher, live_state = get_services()
@@ -293,22 +257,36 @@ tab_kiosk, tab_today, tab_directory, tab_enroll, tab_monthly = st.tabs(
     ]
 )
 
-# ==================== TAB 1: REAL-TIME VIDEO KIOSK ====================
+# ==================== TAB 1: REAL-TIME LIVE VIDEO KIOSK ====================
 with tab_kiosk:
     col_cam, col_res = st.columns([3, 2], gap="large")
 
+    latest_annotated_rgb = None
     with col_cam:
-        st.subheader("Real-Time Camera Feed")
-        ctx = webrtc_streamer(
-            key="face-attendance-live",
-            mode=WebRtcMode.SENDRECV,
-            rtc_configuration=RTC_CONFIG,
-            video_processor_factory=FaceVideoProcessor,
-            media_stream_constraints={"video": True, "audio": False},
-            async_processing=True,
+        st.subheader("Real-Time Camera Stream")
+        live_frame = camera_input_live(
+            debounce=1500,
+            height=400,
+            width=620,
+            show_controls=True,
+            start_label="Start Live Camera",
+            stop_label="Pause Camera",
+            key="live_kiosk_cam",
         )
 
-        with st.expander("Or scan a single photo / upload image"):
+        if live_frame is not None:
+            try:
+                bgr_img = bytes_to_bgr(live_frame.getvalue())
+                matches = process_and_mark(
+                    bgr_img, manager, matcher, students_map, live_state, mark_attendance=True
+                )
+                if matches:
+                    annotated = draw_clean_overlay(bgr_img, matches, students_map)
+                    latest_annotated_rgb = cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB)
+            except Exception as exc:
+                st.error(f"Recognition error: {exc}")
+
+        with st.expander("Or upload an image instead"):
             fallback_file = st.file_uploader(
                 "Upload student or classroom photo",
                 type=["jpg", "jpeg", "png"],
@@ -322,29 +300,29 @@ with tab_kiosk:
                             bgr_img, manager, matcher, students_map, live_state, mark_attendance=True
                         )
                     annotated = draw_clean_overlay(bgr_img, matches, students_map)
-                    st.image(cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB), use_container_width=True)
+                    latest_annotated_rgb = cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB)
                 except Exception as exc:
                     st.error(f"Could not process image: {exc}")
 
     with col_res:
-        @st.fragment(run_every="2s")
-        def render_live_detections():
-            hdr1, hdr2 = st.columns([3, 1])
-            hdr1.subheader("Live Recognition")
-            if hdr2.button("Clear", use_container_width=True):
-                with live_state.lock:
-                    live_state.recent_detections.clear()
-
+        hdr1, hdr2 = st.columns([3, 1])
+        hdr1.subheader("Live Recognition")
+        if hdr2.button("Clear", use_container_width=True):
             with live_state.lock:
-                items = list(live_state.recent_detections)
+                live_state.recent_detections.clear()
 
-            if not items:
-                st.info(
-                    f"Gallery active with **{len(matcher.registered_embeddings)}** enrolled profiles. "
-                    "Click **START** on the video player to stream real-time recognition."
-                )
-                return
+        if latest_annotated_rgb is not None:
+            st.image(latest_annotated_rgb, caption="Latest Detection Overlay", use_container_width=True)
 
+        with live_state.lock:
+            items = list(live_state.recent_detections)
+
+        if not items:
+            st.info(
+                f"Gallery ready with **{len(matcher.registered_embeddings)}** enrolled profiles. "
+                "Allow webcam access above — recognition runs automatically every 1.5 seconds."
+            )
+        else:
             for d in items:
                 card_cls = "known" if d["is_known"] else "unknown"
                 if d["status"] == "Marked Present":
@@ -368,8 +346,6 @@ with tab_kiosk:
                     """,
                     unsafe_allow_html=True,
                 )
-
-        render_live_detections()
 
 # ==================== TAB 2: TODAY'S ATTENDANCE ====================
 with tab_today:

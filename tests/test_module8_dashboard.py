@@ -101,3 +101,10 @@ def test_dashboard_ui_elements_present():
     assert 'id="searchToday"' in content
     assert 'id="historyModal"' in content
     assert 'id="toastContainer"' in content
+
+
+def test_app_js_uses_same_origin_for_hosted_deployments():
+    """Hosted HTTP/HTTPS deployments (like Render/HF Spaces) must use same-origin API_BASE."""
+    js_path = Path(__file__).resolve().parent.parent / "module8" / "static" / "js" / "app.js"
+    js_text = js_path.read_text(encoding="utf-8")
+    assert 'window.location.protocol === "file:" ? "http://localhost:8000" : ""' in js_text

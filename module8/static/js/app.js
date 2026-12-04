@@ -1,7 +1,7 @@
 // Face Attendance Dashboard Client Logic
-const API_BASE = window.location.origin.includes("localhost") || window.location.origin.includes("127.0.0.1")
-  ? "" 
-  : "http://localhost:8000";
+// Use same-origin relative API paths whenever served over HTTP/HTTPS (local or cloud deployments);
+// only fall back to localhost:8000 if index.html is opened directly via file://
+const API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
 
 let cameraStream = null;
 let autoScanTimer = null;

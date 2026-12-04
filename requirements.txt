@@ -10,7 +10,7 @@ torchvision>=0.29.0
 pillow>=10.0.0
 requests>=2.30.0
 tqdm>=4.65.0
-facenet-pytorch>=2.6.0
+# facenet-pytorch is optional (module4/inception_resnet_v1.py provides built-in support without numpy<2.0.0 conflicts)
 
 # Database
 SQLAlchemy>=2.0.0
@@ -20,6 +20,9 @@ psycopg2-binary>=2.9.9
 fastapi>=0.115.0
 uvicorn[standard]>=0.30.0
 python-multipart>=0.0.9
+
+# Streamlit Cloud UI
+streamlit>=1.35.0
 
 # Security & Authentication (Module 9)
 pyjwt>=2.8.0

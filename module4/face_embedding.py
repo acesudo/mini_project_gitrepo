@@ -12,7 +12,11 @@ profiles, batch inference, and serialization utilities for database storage.
 from typing import List, Optional, Union
 import numpy as np
 import torch
-from facenet_pytorch import InceptionResnetV1
+
+try:
+    from facenet_pytorch import InceptionResnetV1
+except ImportError:
+    from module4.inception_resnet_v1 import InceptionResnetV1
 
 
 class FaceEmbeddingGenerator:

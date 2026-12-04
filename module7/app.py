@@ -54,6 +54,11 @@ def create_app(
     if matcher is None:
         threshold = float(os.getenv("FACE_MATCH_THRESHOLD", "0.70"))
         matcher = FaceMatcher(cosine_threshold=threshold)  # FaceNet loads lazily on first use
+        if os.getenv("PRELOAD_MODEL", "false").lower() in ("1", "true", "yes"):
+            try:
+                _ = matcher.generator
+            except Exception:
+                pass  # falls back to lazy loading
 
     state = AppState(manager=manager, matcher=matcher)
     state.reload_gallery()  # load registered faces from the database

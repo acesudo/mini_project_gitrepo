@@ -47,6 +47,10 @@ def set_sqlite_pragma(dbapi_connection, connection_record):
 def get_engine(database_url: str = None) -> Engine:
     """Create a SQLAlchemy engine configured for PostgreSQL or SQLite."""
     url = database_url or get_database_url()
+    if url.startswith("postgres://"):
+        url = url.replace("postgres://", "postgresql+psycopg2://", 1)
+    elif url.startswith("postgresql://"):
+        url = url.replace("postgresql://", "postgresql+psycopg2://", 1)
     is_sqlite = url.startswith("sqlite")
 
     if is_sqlite:
@@ -61,12 +65,13 @@ def get_engine(database_url: str = None) -> Engine:
             echo=False,
         )
     else:
-        # PostgreSQL with connection pooling
+        # PostgreSQL with connection pooling sized for managed/free Postgres tiers
         return create_engine(
             url,
-            pool_size=10,
-            max_overflow=20,
+            pool_size=int(os.getenv("DB_POOL_SIZE", "3")),
+            max_overflow=int(os.getenv("DB_MAX_OVERFLOW", "2")),
             pool_pre_ping=True,
+            pool_recycle=300,
             echo=False,
         )
 

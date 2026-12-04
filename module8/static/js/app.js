@@ -2,6 +2,8 @@
 // Use same-origin relative API paths whenever served over HTTP/HTTPS (local or cloud deployments);
 // only fall back to localhost:8000 if index.html is opened directly via file://
 const API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
+let scanInFlight = false; // prevent overlapping recognition scans from queuing up
+const SCAN_MAX_WIDTH = 480; // downscale frames before upload for faster detection
 
 let cameraStream = null;
 let autoScanTimer = null;
@@ -21,8 +23,8 @@ document.addEventListener("DOMContentLoaded", () => {
   loadStudentDirectory();
   setupEventListeners();
 
-  // Polling server health every 15s
-  setInterval(checkServerHealth, 15000);
+  // Polling server health every 30s
+  setInterval(checkServerHealth, 30000);
 });
 
 // ==================== TABS NAVIGATION ====================
@@ -124,21 +126,26 @@ function stopAutoScan() {
 
 // ==================== FRAME RECOGNITION ====================
 async function scanFrame() {
-  if (!cameraStream || cameraVideo.videoWidth === 0) return;
+  if (!cameraStream || cameraVideo.videoWidth === 0 || scanInFlight) return;
+  scanInFlight = true;
 
   const indicator = document.getElementById("scanIndicator");
   indicator.style.display = "inline-block";
 
-  // Capture frame to canvas
+  // Capture frame to canvas (downscaled to SCAN_MAX_WIDTH for faster upload & Haar detection)
   const canvas = document.createElement("canvas");
-  canvas.width = cameraVideo.videoWidth;
-  canvas.height = cameraVideo.videoHeight;
+  const ratio = Math.min(1, SCAN_MAX_WIDTH / cameraVideo.videoWidth);
+  canvas.width = Math.round(cameraVideo.videoWidth * ratio);
+  canvas.height = Math.round(cameraVideo.videoHeight * ratio);
   const ctx = canvas.getContext("2d");
-  ctx.drawImage(cameraVideo, 0, 0);
+  ctx.drawImage(cameraVideo, 0, 0, canvas.width, canvas.height);
 
   canvas.toBlob(async blob => {
     indicator.style.display = "none";
-    if (!blob) return;
+    if (!blob) {
+      scanInFlight = false;
+      return;
+    }
 
     const formData = new FormData();
     formData.append("image", blob, "frame.jpg");
@@ -157,8 +164,10 @@ async function scanFrame() {
       handleRecognitionResults(data.results);
     } catch (err) {
       console.warn("Scan failed:", err);
+    } finally {
+      scanInFlight = false;
     }
-  }, "image/jpeg", 0.85);
+  }, "image/jpeg", 0.8);
 }
 
 function drawBoundingBoxes(results, videoW, videoH) {

@@ -269,20 +269,20 @@ with tab_kiosk:
     def render_live_kiosk():
         col_cam, col_res = st.columns([3, 2], gap="large")
 
-        latest_annotated_rgb = None
+        feed_rgb = None
         with col_cam:
             c_hdr, c_opt = st.columns([2, 1])
             c_hdr.subheader("Real-Time Camera Stream")
             interval_sec = c_opt.select_slider(
                 "Scan speed",
-                options=[1.5, 2.5, 3.5, 5.0],
-                value=2.5,
+                options=[1.0, 1.5, 2.5, 4.0],
+                value=1.5,
                 format_func=lambda v: f"Every {v}s",
             )
 
             live_frame = camera_input_live(
                 debounce=int(interval_sec * 1000),
-                height=340,
+                height=360,
                 width=480,
                 show_controls=True,
                 start_label="Start Live Camera",
@@ -290,19 +290,21 @@ with tab_kiosk:
                 key="live_kiosk_cam",
             )
 
-            show_snapshot = st.checkbox("Show bounding-box snapshot preview", value=False)
-
             if live_frame is not None:
                 try:
                     bgr_img = bytes_to_bgr(live_frame.getvalue(), max_width=400)
                     matches = process_and_mark(
                         bgr_img, manager, matcher, students_map, live_state, mark_attendance=True
                     )
-                    if matches and show_snapshot:
-                        annotated = draw_clean_overlay(bgr_img, matches, students_map)
-                        latest_annotated_rgb = cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB)
+                    annotated = draw_clean_overlay(bgr_img, matches, students_map) if matches else bgr_img
+                    feed_rgb = cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB)
                 except Exception as exc:
                     st.error(f"Recognition error: {exc}")
+
+            if feed_rgb is not None:
+                st.image(feed_rgb, use_container_width=True)
+            else:
+                st.info("Waiting for camera stream... Please allow webcam permission in your browser.")
 
             with st.expander("Or upload an image instead"):
                 fallback_file = st.file_uploader(
@@ -318,7 +320,7 @@ with tab_kiosk:
                                 bgr_img, manager, matcher, students_map, live_state, mark_attendance=True
                             )
                         annotated = draw_clean_overlay(bgr_img, matches, students_map)
-                        latest_annotated_rgb = cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB)
+                        st.image(cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB), use_container_width=True)
                     except Exception as exc:
                         st.error(f"Could not process image: {exc}")
 
@@ -328,9 +330,6 @@ with tab_kiosk:
             if hdr2.button("Clear", use_container_width=True):
                 with live_state.lock:
                     live_state.recent_detections.clear()
-
-            if latest_annotated_rgb is not None:
-                st.image(latest_annotated_rgb, caption="Latest Detection", width=300)
 
             with live_state.lock:
                 items = list(live_state.recent_detections)

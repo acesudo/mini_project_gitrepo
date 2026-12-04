@@ -1,0 +1,33 @@
+# Render Blueprint for Face Attendance (https://render.com/docs/blueprint-spec)
+services:
+  - type: web
+    name: face-attendance
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter  # PyTorch + FaceNet requires >= 1 GB RAM (512 MB free tier may OOM)
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: face-attendance-db
+          property: connectionString
+      - key: SECRET_KEY
+        generateValue: true
+      - key: BIOMETRIC_HMAC_KEY
+        generateValue: true
+      - key: AUTH_ENABLED
+        value: "false"
+      - key: FACE_MATCH_THRESHOLD
+        value: "0.70"
+      - key: CORS_ORIGINS
+        value: "*"
+      - key: INITIAL_ADMIN_USERNAME
+        value: admin
+      - key: INITIAL_ADMIN_PASSWORD
+        value: AdminSecurePassword123!
+
+databases:
+  - name: face-attendance-db
+    databaseName: attendance_db
+    user: faceadmin
+    plan: free

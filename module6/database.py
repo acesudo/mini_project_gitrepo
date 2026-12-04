@@ -26,7 +26,13 @@ DEFAULT_SQLITE_URL = f"sqlite:///{DEFAULT_DB_PATH.as_posix()}"
 
 def get_database_url() -> str:
     """Retrieve database URL from environment variable or fallback to default SQLite."""
-    return os.getenv("DATABASE_URL", DEFAULT_SQLITE_URL)
+    url = os.getenv("DATABASE_URL", DEFAULT_SQLITE_URL)
+    # Normalize Render / Railway postgres:// or postgresql:// URIs for SQLAlchemy 2.x + psycopg2
+    if url.startswith("postgres://"):
+        url = url.replace("postgres://", "postgresql+psycopg2://", 1)
+    elif url.startswith("postgresql://"):
+        url = url.replace("postgresql://", "postgresql+psycopg2://", 1)
+    return url
 
 
 @event.listens_for(Engine, "connect")

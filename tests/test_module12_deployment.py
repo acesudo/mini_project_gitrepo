@@ -88,3 +88,36 @@ def test_entrypoint_and_deployment_docs():
     env_text = (ROOT_DIR / ".env.example").read_text(encoding="utf-8")
     for key in ["POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB", "SECRET_KEY", "AUTH_ENABLED"]:
         assert key in env_text
+
+
+def test_cloud_deployment_configs_render_and_railway(monkeypatch):
+    from module6.database import get_database_url
+
+    # 1. Dynamic PORT support in entrypoint
+    ep_text = (ROOT_DIR / "module12" / "entrypoint.sh").read_text(encoding="utf-8")
+    assert "${PORT:-8000}" in ep_text
+
+    # 2. Render Blueprint validation
+    render_file = ROOT_DIR / "render.yaml"
+    assert render_file.is_file()
+    render_data = yaml.safe_load(render_file.read_text(encoding="utf-8"))
+    assert render_data["services"][0]["runtime"] == "docker"
+    assert render_data["services"][0]["healthCheckPath"] == "/health"
+    assert render_data["databases"][0]["name"] == "face-attendance-db"
+
+    # 3. Railway TOML validation
+    railway_file = ROOT_DIR / "railway.toml"
+    assert railway_file.is_file()
+    railway_text = railway_file.read_text(encoding="utf-8")
+    assert 'builder = "DOCKERFILE"' in railway_text
+    assert 'healthcheckPath = "/health"' in railway_text
+
+    # 4. Cloud deployment guide exists
+    assert (ROOT_DIR / "module12" / "CLOUD_DEPLOY.md").is_file()
+
+    # 5. Database URL normalization for Render/Railway Postgres URIs
+    monkeypatch.setenv("DATABASE_URL", "postgres://user:pass@host:5432/db")
+    assert get_database_url() == "postgresql+psycopg2://user:pass@host:5432/db"
+
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@host:5432/db")
+    assert get_database_url() == "postgresql+psycopg2://user:pass@host:5432/db"
